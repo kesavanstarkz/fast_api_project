@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - FastAPI User App</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <style>
+        /* Fallback styles in case CSS doesn't load */
+        body { 
+            font-family: Arial, sans-serif; 
+            margin: 0; 
+            padding: 20px; 
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+        .container { 
+            background: white; 
+            padding: 40px; 
+            border-radius: 10px; 
+            max-width: 900px; 
+            width: 100%;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            margin: 0 auto;
+        }
+        button { 
+            padding: 10px 20px; 
+            margin: 5px; 
+            background: #667eea; 
+            color: white; 
+            border: none; 
+            cursor: pointer;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container dashboard-container">
+        <h2>My Dashboard</h2>
+        
+        <div id="userInfo" class="user-info">
+            <div class="loading">Loading user information</div>
+        </div>
+
+        <div class="button-group">
+            <button onclick="goUsers()">View All Users</button>
+            <button onclick="logout()" class="secondary-btn">Logout</button>
+        </div>
+
+        <!-- Todo Management Section -->
+        <div class="todo-section">
+            <h3 style="margin-bottom: 20px; color: #333;">📝 My Todos</h3>
+            
+            <!-- Add Todo Form -->
+            <div class="todo-form">
+                <h4 style="margin-bottom: 15px; color: #555;">Add New Todo</h4>
+                <input 
+                    type="text" 
+                    id="todoTitle" 
+                    placeholder="Todo title..." 
+                    required
+                />
+                <textarea 
+                    id="todoDescription" 
+                    placeholder="Description (optional)..."
+                ></textarea>
+                <button onclick="createTodo()" type="button">➕ Add Todo</button>
+            </div>
+
+            <!-- Todo List -->
+            <div id="todoList" class="todo-list">
+                <div class="loading">Loading todos...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const token = localStorage.getItem("token");
+
+        if (!token) {
+            console.error("No token found in localStorage");
+            window.location.href = "/";
+            throw new Error("No token, redirecting");
+        }
+
+        console.log("Token retrieved:", token.substring(0, 20) + "...");
+
+        let redirecting = false;
+
+        async function loadUserInfo() {
+            const userInfoDiv = document.getElementById("userInfo");
+            
+            try {
+                console.log("Fetching /users/me with token...");
+                const response = await fetch("/users/me", {
+                    headers: {
+                        "Authorization": "Bearer " + token,
+                        "Content-Type": "application/json"
+                    },
+                });
+                
+                console.log("Response status:", response.status);
+
+                if (!response.ok) {
+                    if (response.status === 401 || response.status === 403) {
+                        if (!redirecting) {
+                            redirecting = true;
+                            localStorage.removeItem("token");
+                            window.location.href = "/";
+                        }
+                        return;
+                    }
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+
+                const data = await response.json();
+                userInfoDiv.innerHTML = `
+                    <div style="font-size: 24px; margin-bottom: 10px;">👤 ${data.username}</div>
+                    <div style="font-size: 16px; opacity: 0.9;">${data.email}</div>
+                    <div style="margin-top: 15px; font-size: 14px; opacity: 0.8;">
+                        Status: <span class="status-badge ${data.is_active ? 'status-active' : 'status-inactive'}">
+                            ${data.is_active ? 'Active' : 'Inactive'}
+                        </span>
+                    </div>
+                `;
+            } catch (error) {
+                console.error("Error loading user info:", error);
+                userInfoDiv.innerHTML = `
+                    <div style="color: #ffcccc; padding: 20px; text-align: center;">
+                        <div style="margin-bottom: 10px;">⚠️ Error loading user information</div>
+                        <div style="font-size: 14px; opacity: 0.8;">${error.message || 'Unknown error'}</div>
+                        <button onclick="location.reload()" style="margin-top: 15px; padding: 8px 20px; background: #667eea; color: white; border: none; border-radius: 5px; cursor: pointer;">Retry</button>
+                    </div>
+                `;
+                
+                if (error.message.includes('401') || error.message.includes('403') || error.message.includes('Invalid')) {
+                    if (!redirecting) {
+                        redirecting = true;
+                        setTimeout(() => {
+                            localStorage.removeItem("token");
+                            window.location.href = "/";
+                        }, 3000);
+                    }
+                }
+            }
+        }
+
+        // Todo Functions
+        async function loadTodos() {
+            const todoListDiv = document.getElementById("todoList");
+            
+            try {
+                const response = await fetch("/todos", {
+                    headers: {
+                        Authorization: "Bearer " + token,
+                    },
+                });
+
+                if (!response.ok) {
+                    throw new Error(`Failed to load todos: ${response.statusText}`);
+                }
+
+                const todos = await response.json();
+                
+                if (todos.length === 0) {
+                    todoListDiv.innerHTML = '<div class="todo-empty">No todos yet. Create your first todo above! 🎯</div>';
+                    return;
+                }
+
+                todoListDiv.innerHTML = todos.map(todo => `
+                    <div class="todo-item ${todo.completed ? 'completed' : ''}" id="todo-${todo.id}">
+                        <div class="todo-header">
+                            <div class="todo-title">${escapeHtml(todo.title)}</div>
+                            <div class="todo-actions">
+                                <input 
+                                    type="checkbox" 
+                                    class="todo-checkbox" 
+                                    ${todo.completed ? 'checked' : ''}
+                                    onchange="toggleTodo(${todo.id}, this.checked)"
+                                />
+                                <button class="todo-btn todo-btn-edit" onclick="editTodo(${todo.id})">✏️ Edit</button>
+                                <button class="todo-btn todo-btn-delete" onclick="deleteTodo(${todo.id})">🗑️ Delete</button>
+                            </div>
+                        </div>
+                        <div class="todo-description">${escapeHtml(todo.description || 'No description')}</div>
+                        <div class="todo-edit-form" id="edit-form-${todo.id}">
+                            <input type="text" id="edit-title-${todo.id}" value="${escapeHtml(todo.title)}" placeholder="Title" />
+                            <textarea id="edit-desc-${todo.id}" placeholder="Description">${escapeHtml(todo.description || '')}</textarea>
+                            <button onclick="saveTodo(${todo.id})" class="todo-btn" style="background: #28a745; color: white; margin-right: 10px;">💾 Save</button>
+                            <button onclick="cancelEdit(${todo.id})" class="todo-btn" style="background: #6c757d; color: white;">❌ Cancel</button>
+                        </div>
+                        <div style="font-size: 12px; color: #999; margin-top: 10px;">
+                            Created: ${new Date(todo.created_at).toLocaleString()}
+                        </div>
+                    </div>
+                `).join('');
+            } catch (error) {
+                console.error("Error loading todos:", error);
+                todoListDiv.innerHTML = `
+                    <div class="error-message">
+                        ⚠️ Error loading todos: ${error.message}
+                        <button onclick="loadTodos()" style="margin-top: 10px; padding: 8px 15px; background: #667eea; color: white; border: none; border-radius: 5px; cursor: pointer;">Retry</button>
+                    </div>
+                `;
+            }
+        }
+
+        async function createTodo() {
+            const titleInput = document.getElementById("todoTitle");
+            const descInput = document.getElementById("todoDescription");
+            const title = titleInput.value.trim();
+            const description = descInput.value.trim();
+
+            if (!title) {
+                alert("Please enter a todo title");
+                return;
+            }
+
+            try {
+                const response = await fetch("/todos", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: "Bearer " + token,
+                    },
+                    body: JSON.stringify({
+                        title: title,
+                        description: description
+                    }),
+                });
+
+                if (!response.ok) {
+                    const error = await response.json();
+                    throw new Error(error.detail || "Failed to create todo");
+                }
+
+                // Clear form
+                titleInput.value = "";
+                descInput.value = "";
+                
+                // Reload todos
+                loadTodos();
+            } catch (error) {
+                console.error("Error creating todo:", error);
+                alert("Error creating todo: " + error.message);
+            }
+        }
+
+        async function toggleTodo(todoId, completed) {
+            try {
+                const todo = await fetch(`/todos/${todoId}`, {
+                    headers: {
+                        Authorization: "Bearer " + token,
+                    },
+                }).then(r => r.json());
+
+                const response = await fetch(`/todos/${todoId}`, {
+                    method: "PUT",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: "Bearer " + token,
+                    },
+                    body: JSON.stringify({
+                        title: todo.title,
+                        description: todo.description,
+                        completed: completed
+                    }),
+                });
+
+                if (!response.ok) {
+                    throw new Error("Failed to update todo");
+                }
+
+                loadTodos();
+            } catch (error) {
+                console.error("Error toggling todo:", error);
+                alert("Error updating todo: " + error.message);
+                loadTodos(); // Reload to reset state
+            }
+        }
+
+        function editTodo(todoId) {
+            const editForm = document.getElementById(`edit-form-${todoId}`);
+            editForm.classList.add("active");
+        }
+
+        function cancelEdit(todoId) {
+            const editForm = document.getElementById(`edit-form-${todoId}`);
+            editForm.classList.remove("active");
+            loadTodos(); // Reload to reset form
+        }
+
+        async function saveTodo(todoId) {
+            const titleInput = document.getElementById(`edit-title-${todoId}`);
+            const descInput = document.getElementById(`edit-desc-${todoId}`);
+            const title = titleInput.value.trim();
+            const description = descInput.value.trim();
+
+            if (!title) {
+                alert("Please enter a todo title");
+                return;
+            }
+
+            try {
+                const todo = await fetch(`/todos/${todoId}`, {
+                    headers: {
+                        Authorization: "Bearer " + token,
+                    },
+                }).then(r => r.json());
+
+                const response = await fetch(`/todos/${todoId}`, {
+                    method: "PUT",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: "Bearer " + token,
+                    },
+                    body: JSON.stringify({
+                        title: title,
+                        description: description,
+                        completed: todo.completed
+                    }),
+                });
+
+                if (!response.ok) {
+                    throw new Error("Failed to update todo");
+                }
+
+                loadTodos();
+            } catch (error) {
+                console.error("Error saving todo:", error);
+                alert("Error saving todo: " + error.message);
+            }
+        }
+
+        async function deleteTodo(todoId) {
+            if (!confirm("Are you sure you want to delete this todo?")) {
+                return;
+            }
+
+            try {
+                const response = await fetch(`/todos/${todoId}`, {
+                    method: "DELETE",
+                    headers: {
+                        Authorization: "Bearer " + token,
+                    },
+                });
+
+                if (!response.ok) {
+                    throw new Error("Failed to delete todo");
+                }
+
+                loadTodos();
+            } catch (error) {
+                console.error("Error deleting todo:", error);
+                alert("Error deleting todo: " + error.message);
+            }
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // Load data when page loads
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', () => {
+                loadUserInfo();
+                loadTodos();
+            });
+        } else {
+            loadUserInfo();
+            loadTodos();
+        }
+
+        // Allow Enter key to submit todo
+        document.getElementById("todoTitle")?.addEventListener("keypress", function(e) {
+            if (e.key === "Enter") {
+                createTodo();
+            }
+        });
+
+        function goUsers() {
+            window.location.href = "/users-ui";
+        }
+
+        function logout() {
+            if (confirm("Are you sure you want to logout?")) {
+                localStorage.removeItem("token");
+                window.location.href = "/";
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login - FastAPI User App</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <style>
+        /* Fallback styles in case CSS doesn't load */
+        body { 
+            font-family: Arial, sans-serif; 
+            margin: 0; 
+            padding: 20px; 
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .container { 
+            background: white; 
+            padding: 40px; 
+            border-radius: 10px; 
+            max-width: 400px; 
+            width: 100%;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        input, button { 
+            width: 100%; 
+            padding: 10px; 
+            margin: 10px 0; 
+            box-sizing: border-box;
+        }
+        button { 
+            background: #667eea; 
+            color: white; 
+            border: none; 
+            cursor: pointer;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>Welcome Back</h2>
+        <div id="error" class="error-message" style="display: none;"></div>
+        
+        <form id="loginForm">
+            <div class="form-group">
+                <input
+                    type="text"
+                    id="username"
+                    placeholder="Username"
+                    required
+                    autocomplete="username"
+                />
+            </div>
+            <div class="form-group">
+                <input
+                    type="password"
+                    id="password"
+                    placeholder="Password"
+                    required
+                    autocomplete="current-password"
+                />
+            </div>
+            <button type="submit">Login</button>
+        </form>
+
+        <div class="link-text">
+            Don't have an account? <a href="/register">Register here</a>
+        </div>
+    </div>
+
+    <script>
+        document.getElementById("loginForm").addEventListener("submit", async function (e) {
+            e.preventDefault();
+            
+            const errorDiv = document.getElementById("error");
+            const submitBtn = e.target.querySelector("button[type='submit']");
+            const originalText = submitBtn.textContent;
+            
+            // Show loading state
+            submitBtn.textContent = "Logging in...";
+            submitBtn.disabled = true;
+            errorDiv.style.display = "none";
+
+            const formData = new URLSearchParams();
+            formData.append("username", document.getElementById("username").value);
+            formData.append("password", document.getElementById("password").value);
+
+            try {
+                const response = await fetch("/login", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/x-www-form-urlencoded",
+                    },
+                    body: formData,
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    errorDiv.textContent = errorData.detail || "Login failed. Please try again.";
+                    errorDiv.style.display = "block";
+                    submitBtn.textContent = originalText;
+                    submitBtn.disabled = false;
+                    return;
+                }
+
+                const data = await response.json();
+                
+                // Verify token was received
+                if (!data.access_token) {
+                    errorDiv.textContent = "Login failed: No token received";
+                    errorDiv.style.display = "block";
+                    submitBtn.textContent = originalText;
+                    submitBtn.disabled = false;
+                    return;
+                }
+
+                // Store token
+                localStorage.setItem("token", data.access_token);
+                console.log("Token stored:", data.access_token.substring(0, 20) + "...");
+                
+                submitBtn.textContent = "Success! Redirecting...";
+                setTimeout(() => {
+                    window.location.href = "/dashboard";
+                }, 500);
+            } catch (error) {
+                console.error("Login error:", error);
+                errorDiv.textContent = "Network error. Please check your connection and try again.";
+                errorDiv.style.display = "block";
+                submitBtn.textContent = originalText;
+                submitBtn.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>
